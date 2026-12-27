@@ -35,6 +35,11 @@ export class Application implements IApplication {
 
     protected modulesExternal: ExternalModuleReference[];
 
+    /**
+     * Modules installed by the external resolution, including dependencies and sub-modules.
+     */
+    protected modulesResolved: Set<IModule>;
+
     protected moduleStatus: Map<string, ModuleStatus>;
 
     protected autoInstall: boolean;
@@ -47,6 +52,7 @@ export class Application implements IApplication {
         this.modulesOrdered = [];
         this.modulesPending = [];
         this.modulesExternal = [];
+        this.modulesResolved = new Set();
         this.moduleStatus = new Map();
         this.autoInstall = context?.autoInstall ?? false;
         this.maxResolveDepth = context?.maxResolveDepth ?? 10;
@@ -76,8 +82,11 @@ export class Application implements IApplication {
             return;
         }
 
-        if (module.modules) {
-            this.addModules(module.modules);
+        for (const child of module.modules ?? []) {
+            // may be shared by several modules
+            if (this.modules.get(child.name) !== child) {
+                this.addModule(child);
+            }
         }
 
         this.modules.set(module.name, module);
@@ -158,66 +167,54 @@ export class Application implements IApplication {
     }
 
     protected async resolveExternals(useCache: boolean): Promise<void> {
-        let pending: ExternalModuleReference[];
-
-        if (!useCache) {
-            // Remove previously resolved externals so they can be re-resolved
-            for (const ref of this.modulesExternal) {
-                const module = this.modules.get(ref.expectedName ?? ref.name);
-
-                if (module) {
-                    this.removeModule(module);
-                }
-            }
-
-            pending = [...this.modulesExternal, ...this.modulesPending];
-        } else {
-            pending = [...this.modulesPending];
-        }
+        const pending = useCache ?
+            [...this.modulesPending] :
+            [...this.modulesExternal, ...this.modulesPending];
 
         if (pending.length === 0) {
             return;
         }
 
-        const resolved = await resolveExternalModules({
+        const modules = new Map(this.modules);
+
+        if (!useCache) {
+            // Remove previously resolved modules so they can be re-resolved
+            for (const module of this.modulesResolved) {
+                // the name may be taken by a module of the host application
+                if (modules.get(module.name) === module) {
+                    modules.delete(module.name);
+                }
+            }
+        }
+
+        const known = new Set(modules.values());
+
+        await resolveExternalModules({
             pending,
-            registered: this.modules,
+            registered: modules,
             autoInstall: this.autoInstall,
             maxDepth: this.maxResolveDepth,
         });
 
-        // includes sub-modules of resolved modules
-        for (const name of this.modules.keys()) {
-            if (!this.moduleStatus.has(name)) {
-                this.moduleStatus.set(name, ModuleStatus.Pending);
+        // Apply the result only when everything was resolved, so a failed attempt can be repeated
+        const status = new Map<string, ModuleStatus>();
+        const resolved = new Set<IModule>(useCache ? this.modulesResolved : []);
+
+        for (const [name, module] of modules) {
+            if (known.has(module)) {
+                status.set(name, this.moduleStatus.get(name)!);
+            } else {
+                status.set(name, ModuleStatus.Pending);
+                resolved.add(module);
             }
         }
 
-        for (const module of resolved) {
-            // Track resolved module for potential re-resolution
-            const isUnregistered = this.modulesExternal.every((e) => !((e.expectedName ?? e.name) === module.name));
-
-            if (isUnregistered) {
-                const ref = pending.find((r) => (r.expectedName ?? r.name) === module.name) ??
-                    { name: module.name, source: 'dependency' as const };
-
-                this.modulesExternal.push(ref);
-            }
-        }
-
+        this.modules = modules;
+        this.moduleStatus = status;
+        this.modulesResolved = resolved;
+        // dependencies are discovered again on re-resolution, so only explicit references are kept
+        this.modulesExternal = [...this.modulesExternal, ...this.modulesPending];
         this.modulesPending = [];
-    }
-
-    protected removeModule(module: IModule): void {
-        this.modules.delete(module.name);
-        this.moduleStatus.delete(module.name);
-
-        for (const child of module.modules ?? []) {
-            // the name may be taken by a module of the host application
-            if (this.modules.get(child.name) === child) {
-                this.removeModule(child);
-            }
-        }
     }
 
     /**
@@ -240,7 +237,9 @@ export class Application implements IApplication {
                 await module.teardown?.(this.container);
                 this.moduleStatus.set(module.name, ModuleStatus.TornDown);
             } catch (e) {
-                const error = isError(e) ? e : new Error(String(e), { cause: e });
+                const error = isError(e) ?
+                    e :
+                    new Error(`Teardown of module "${module.name}" threw a non-error value`, { cause: e });
 
                 this.moduleStatus.set(module.name, ModuleStatus.Failed);
                 failures.set(module.name, error);

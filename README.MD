@@ -178,7 +178,7 @@ const Authup = defineModule<{ baseURL: string }>({
 app.addModule(Authup({ baseURL: 'https://auth.example.com' }));
 ```
 
-Sub-modules are registered as regular modules: other modules can depend on them, they have their own status, and they can bundle modules themselves. The parent does not depend on them implicitly; list them in `dependencies` if its `setup()` needs them. If an [external module](#external-modules) bundles a module whose name is already registered, the registered one is kept.
+Sub-modules are registered as regular modules: other modules can depend on them, they have their own status, and they can bundle modules themselves. The parent does not depend on them implicitly; list them in `dependencies` if its `setup()` needs them. If an [external module](#external-modules) bundles a module whose name is already registered or listed by the application itself, the application's module is kept.
 
 ## defineModule
 
@@ -478,6 +478,8 @@ try {
     process.exit(1);
 }
 ```
+
+Each call only reports the failures it ran into: a `Failed` module is not torn down again, so a second `teardown()` resolves. Check `getStatus()` if you need the overall outcome.
 
 If a teardown fails while rolling back a failed `setup()`, `setup()` still rejects with the original setup error.
 

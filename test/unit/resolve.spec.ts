@@ -637,4 +637,41 @@ describe('resolveExternalModules — composite modules', () => {
 
         expect(registered.get('child')).toBe(own);
     });
+
+    it('should prefer an explicit reference over a sub-module', async () => {
+        const factory = vi.fn(() => createMockModule('child'));
+        const parent: IModule = { ...createMockModule('parent'), modules: [createMockModule('child')] };
+
+        await resolveExternalModules({
+            pending: [
+                { name: 'parent', source: 'explicit' },
+                {
+                    name: 'child', 
+                    options: { ttl: 60 }, 
+                    source: 'explicit', 
+                },
+            ],
+            registered: new Map(),
+            importFn: createMockImportFn({ parent: { default: parent }, child: { default: factory } }),
+        });
+
+        expect(factory).toHaveBeenCalledWith({ ttl: 60 });
+    });
+});
+
+describe('resolveExternalModules — structured issues', () => {
+    it('should describe a missing dependency', async () => {
+        const module = createMockModule('auth', [{ name: 'db', package: '@scope/db' }]);
+
+        await expect(resolveExternalModules({
+            pending: [{ name: 'auth', source: 'explicit' }],
+            registered: new Map(),
+            importFn: createMockImportFn({ auth: { default: module } }),
+        })).rejects.toMatchObject({
+            issues: [{
+                code: ApplicationErrorCode.MODULE_NOT_FOUND,
+                path: ['auth', 'dependencies', 'db'],
+            }],
+        });
+    });
 });

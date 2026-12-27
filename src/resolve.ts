@@ -7,6 +7,7 @@
  */
 
 import { installPackage } from '@antfu/install-pkg';
+import { defineIssueItem } from '@ebec/core';
 import { ApplicationErrorCode } from './constants.ts';
 import { ApplicationError } from './error.ts';
 import type {
@@ -38,6 +39,9 @@ export async function resolveExternalModules(
 
     const resolved: IModule[] = [];
     const attempted = new Set<string>();
+    const reserved = new Set(pending
+        .filter((ref) => ref.source === 'explicit')
+        .map((ref) => ref.expectedName ?? ref.name));
 
     let currentPending = [...pending];
     let depth = 0;
@@ -81,7 +85,7 @@ export async function resolveExternalModules(
             resolved.push(module);
 
             // Scan newly resolved modules' dependencies for further unresolved references
-            for (const current of [module, ...registerSubModules(module, registered)]) {
+            for (const current of [module, ...registerSubModules(module, registered, reserved)]) {
                 for (const raw of current.dependencies ?? []) {
                     const dep = normalizeDependency(raw);
 
@@ -113,18 +117,23 @@ export async function resolveExternalModules(
 }
 
 /**
- * Register the sub-modules of a module recursively. Already registered modules take precedence.
+ * Register the sub-modules of a module recursively. Already registered modules
+ * and modules with a reserved name, which are resolved on their own, take precedence.
  */
-function registerSubModules(module: IModule, registered: Map<string, IModule>): IModule[] {
+function registerSubModules(
+    module: IModule,
+    registered: Map<string, IModule>,
+    reserved: Set<string>,
+): IModule[] {
     const output: IModule[] = [];
 
     for (const child of module.modules ?? []) {
-        if (registered.has(child.name)) {
+        if (registered.has(child.name) || reserved.has(child.name)) {
             continue;
         }
 
         registered.set(child.name, child);
-        output.push(child, ...registerSubModules(child, registered));
+        output.push(child, ...registerSubModules(child, registered, reserved));
     }
 
     return output;
@@ -258,9 +267,19 @@ function createNotFoundError(ref: ExternalModuleReference): ApplicationError {
         ` Required by "${ref.referencedBy}".` :
         '';
 
+    const message = `${base}${referencedBy} ${hint}`;
+    const code = ApplicationErrorCode.MODULE_NOT_FOUND;
+
     return new ApplicationError({
-        message: `${base}${referencedBy} ${hint}`,
-        code: ApplicationErrorCode.MODULE_NOT_FOUND,
+        message,
+        code,
+        issues: ref.referencedBy ?
+            [defineIssueItem<string>({
+                message,
+                code,
+                path: [ref.referencedBy, 'dependencies', ref.expectedName ?? ref.name],
+            })] :
+            [],
     });
 }
 

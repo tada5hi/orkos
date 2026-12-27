@@ -80,6 +80,29 @@ describe('composite modules', () => {
         expect(order).toEqual(['+custom', '+auth']);
     });
 
+    it('should visit a shared sub-module once', () => {
+        let visits = 0;
+        const shared: IModule = {
+            name: 'shared',
+            get modules() {
+                visits++;
+
+                return [];
+            },
+            async setup() { /* noop */ },
+        };
+        const order: string[] = [];
+        const app = new Application({
+            modules: [
+                createModule('a', order, { modules: [shared] }),
+                createModule('b', order, { modules: [shared] }),
+            ],
+        });
+
+        expect(app.getStatus().size).toBe(3);
+        expect(visits).toBe(1);
+    });
+
     describe('external packages', () => {
         // the default import function resolves a data: url to a fixed module instance
         const source = `
@@ -112,6 +135,73 @@ describe('composite modules', () => {
                 [name]: ModuleStatus.Ready,
                 child: ModuleStatus.Ready,
             });
+        });
+
+        it('should replace a sub-module which the package no longer bundles', async () => {
+            // every call bundles a differently named child in the same, mutated module
+            const name = toPackageName(`
+                let calls = 0;
+                const module = { name: import.meta.url, async setup() {} };
+                export default () => {
+                    module.modules = [{ name: 'child' + (++calls), async setup() {} }];
+                    return module;
+                };
+            `);
+            const app = new Application({ modules: [name] });
+
+            await app.setup();
+            await app.setup({ resolveCache: false });
+
+            expect(Array.from(app.getStatus().keys()).sort()).toEqual(['child2', name].sort());
+        });
+
+        it('should respect the package name of a dependency on re-resolution', async () => {
+            const redis = toPackageName("export default { name: 'redis', async setup() {} };");
+            const name = toPackageName(`
+                export default {
+                    name: import.meta.url,
+                    dependencies: ['child'],
+                    modules: [{
+                        name: 'child',
+                        dependencies: [{ name: 'redis', package: ${JSON.stringify(redis)} }],
+                        async setup() {},
+                    }],
+                    async setup() {},
+                };
+            `);
+            const app = new Application({ modules: [name] });
+
+            await app.setup();
+            await app.setup({ resolveCache: false });
+
+            expect(app.getModuleStatus('redis')).toBe(ModuleStatus.Ready);
+        });
+
+        it('should recover when the resolution is repeated after a failure', async () => {
+            const redis = toPackageName(`
+                let calls = 0;
+                export default () => {
+                    if (++calls === 1) throw new Error('not available');
+                    return { name: 'redis', async setup() {} };
+                };
+            `);
+            const name = toPackageName(`
+                export default {
+                    name: import.meta.url,
+                    modules: [{
+                        name: 'child',
+                        dependencies: [{ name: 'redis', package: ${JSON.stringify(redis)} }],
+                        async setup() {},
+                    }],
+                    async setup() {},
+                };
+            `);
+            const app = new Application({ modules: [name] });
+
+            await expect(app.setup()).rejects.toThrow('not available');
+            await app.setup();
+
+            expect(app.getStatus().size).toBe(3);
         });
 
         it('should keep a module of the host on re-resolution', async () => {

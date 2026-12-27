@@ -90,21 +90,35 @@ describe('failed teardown', () => {
         await expect(app.teardown()).rejects.toMatchObject({ errors: [failure] });
     });
 
-    it('should wrap a thrown value which is not an error', async () => {
+    // a value without a prototype can not be converted to a string
+    it.each(['closed', undefined, Object.create(null)])('should wrap a thrown value which is not an error', async (value) => {
+        const closed: string[] = [];
         const app = new Application({
-            modules: [{
-                name: 'a', 
-                setup: noop, 
-                teardown: throwing('closed'), 
-            }], 
+            modules: [
+                {
+                    name: 'a',
+                    setup: noop,
+                    async teardown() {
+                        closed.push('a');
+                    },
+                },
+                {
+                    name: 'b',
+                    dependencies: ['a'],
+                    setup: noop,
+                    teardown: throwing(value),
+                },
+            ],
         });
 
         await app.setup();
 
         const error = await app.teardown().catch((e: unknown) => e) as ApplicationError;
 
+        expect(error.code).toBe(ApplicationErrorCode.MODULE_TEARDOWN_FAILED);
         expect(error.errors?.[0]).toBeInstanceOf(Error);
-        expect(error.errors?.[0].message).toBe('closed');
+        expect(error.errors?.[0]?.cause).toBe(value);
+        expect(closed).toEqual(['a']);
     });
 
     it('should not mask the setup error when the rollback fails', async () => {
