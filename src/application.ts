@@ -9,10 +9,10 @@ import type { IssueItem } from '@ebec/core';
 import { defineIssueItem, isError } from '@ebec/core';
 import type { IContainer } from 'eldin';
 import { Container } from 'eldin';
+import semver from 'semver';
 import { ApplicationErrorCode, ModuleStatus } from './constants.ts';
 import { ApplicationError } from './error.ts';
 import { resolveExternalModules } from './resolve.ts';
-import { satisfies } from './semver.ts';
 import type {
     ApplicationContext,
     ExternalModuleReference,
@@ -366,7 +366,8 @@ export class Application implements IApplication {
             });
         }
 
-        if (!satisfies(target.version, dep.version)) {
+        // a pre-release is registered on purpose, so it may satisfy ranges below it
+        if (!semver.satisfies(target.version, dep.version, { includePrerelease: true })) {
             throw this.createDependencyError({
                 message: `Module "${moduleName}" requires "${dep.name}" version ${dep.version}, but version ${target.version} is registered`,
                 code: ApplicationErrorCode.VERSION_MISMATCH,

@@ -457,7 +457,7 @@ class AuthModule implements IModule {
 }
 ```
 
-Supported ranges: `>=`, `>`, `<=`, `<`, `~`, `^`, and exact match. Separate comparators with a space to require all of them (e.g. `>=1.0.0 <2.0.0`); other syntax (`||`, hyphen and x-ranges) is not supported and never satisfied. Pre-releases follow SemVer precedence: `2.0.0-beta.1` satisfies `<2.0.0`, but not `>=2.0.0` or `^2.0.0`. If a constraint is not satisfied, `setup()` throws an `ApplicationError` with code `VERSION_MISMATCH`.
+Constraints are evaluated by [semver](https://github.com/npm/node-semver), so all npm range syntax is supported (e.g. `^2.1.0`, `>=1.0.0 <2.0.0`, `1.x || 2.x`). Pre-releases are included: `2.1.0-beta.1` satisfies `>=2.0.0`, but `2.0.0-beta.1` does not. If a constraint is not satisfied, `setup()` throws an `ApplicationError` with code `VERSION_MISMATCH`.
 
 ### Hooks
 

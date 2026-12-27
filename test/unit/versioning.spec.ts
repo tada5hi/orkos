@@ -231,6 +231,41 @@ describe('Module Versioning', () => {
         });
     });
 
+    describe('range syntax', () => {
+        async function check(version: string, range: string) {
+            const app = new Application({
+                modules: [
+                    createModule('db', { version }),
+                    createModule('auth', { dependencies: [{ name: 'db', version: range }] }),
+                ],
+            });
+
+            await app.setup();
+        }
+
+        it.each([
+            ['1.5.0', '>=1.0.0 <2.0.0'],
+            ['1.5.0', '>= 1.0.0'],
+            ['1.5.0', '1.x || 3.x'],
+            ['2.0.0-beta.1', '>=1.0.0'],
+            ['2.0.0-beta.1', '2.0.0-beta.1'],
+        ])('should accept %s for %s', async (version, range) => {
+            await expect(check(version, range)).resolves.toBeUndefined();
+        });
+
+        it.each([
+            ['3.0.0', '>=1.0.0 <2.0.0'],
+            ['2.0.0-beta.1', '>=2.0.0'],
+            ['2.0.0-beta.1', '^2.0.0'],
+            ['2.0.0-beta.1', '^1.0.0'],
+            ['1.0.0-rc.1', '1.0.0'],
+            ['1.0.0', 'not-a-range'],
+            ['not-a-version', '>=1.0.0'],
+        ])('should reject %s for %s', async (version, range) => {
+            await expect(check(version, range)).rejects.toMatchObject({ code: ApplicationErrorCode.VERSION_MISMATCH });
+        });
+    });
+
     describe('optional dependencies', () => {
         it('should skip optional dependency when missing', async () => {
             const order: string[] = [];
