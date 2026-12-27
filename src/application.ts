@@ -5,6 +5,7 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import { isError } from '@ebec/core';
 import type { IContainer } from 'eldin';
 import { Container } from 'eldin';
 import { ApplicationErrorCode, ModuleStatus } from './constants.ts';
@@ -117,12 +118,9 @@ export class Application implements IApplication {
             } catch (error) {
                 this.moduleStatus.set(module.name, ModuleStatus.Failed);
 
-                try {
-                    await module.onError?.(error as Error, this.container);
-                } catch {
-                    // must not mask the original error
-                }
+                await this.notifyError(module, error as Error);
 
+                // teardown failures are reflected in the module status, but must not mask the setup error
                 await this.teardownModules(this.modulesOrdered);
 
                 throw error;
@@ -135,7 +133,23 @@ export class Application implements IApplication {
     }
 
     async teardown(): Promise<void> {
-        await this.teardownModules(this.modulesOrdered);
+        const failures = await this.teardownModules(this.modulesOrdered);
+
+        if (failures.size > 0) {
+            throw new ApplicationError({
+                message: `Teardown failed for: ${[...failures.keys()].join(', ')}`,
+                code: ApplicationErrorCode.MODULE_TEARDOWN_FAILED,
+                errors: [...failures.values()],
+            });
+        }
+    }
+
+    protected async notifyError(module: IModule, error: Error): Promise<void> {
+        try {
+            await module.onError?.(error, this.container);
+        } catch {
+            // must not mask the original error
+        }
     }
 
     protected async resolveExternals(useCache: boolean): Promise<void> {
@@ -183,7 +197,15 @@ export class Application implements IApplication {
         this.modulesPending = [];
     }
 
-    protected async teardownModules(modules: IModule[]): Promise<void> {
+    /**
+     * Tear down all ready modules in reverse order. A failure does not prevent
+     * the remaining modules from tearing down.
+     *
+     * @returns The errors of the failed modules by module name.
+     */
+    protected async teardownModules(modules: IModule[]): Promise<Map<string, Error>> {
+        const failures = new Map<string, Error>();
+
         for (const module of [...modules].reverse()) {
             if (this.moduleStatus.get(module.name) !== ModuleStatus.Ready) {
                 continue;
@@ -194,11 +216,17 @@ export class Application implements IApplication {
             try {
                 await module.teardown?.(this.container);
                 this.moduleStatus.set(module.name, ModuleStatus.TornDown);
-            } catch {
-                this.moduleStatus.set(module.name, ModuleStatus.TornDown);
-                // individual teardown failure must not prevent remaining modules from tearing down
+            } catch (e) {
+                const error = isError(e) ? e : new Error(String(e), { cause: e });
+
+                this.moduleStatus.set(module.name, ModuleStatus.Failed);
+                failures.set(module.name, error);
+
+                await this.notifyError(module, error);
             }
         }
+
+        return failures;
     }
 
     protected resolveOrder(): IModule[] {

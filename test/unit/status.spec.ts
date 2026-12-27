@@ -205,21 +205,5 @@ describe('Module Status Tracking', () => {
             expect(app.getModuleStatus('b')).toBe(ModuleStatus.Failed);
             expect(app.getModuleStatus('c')).toBe(ModuleStatus.Pending);
         });
-
-        it('should mark module as torn-down even if teardown() throws', async () => {
-            const app = new Application({
-                modules: [
-                    createModule('a', {
-                        teardownFn: async () => {
-                            throw new Error('teardown failed');
-                        },
-                    }),
-                ],
-            });
-
-            await app.setup();
-            await app.teardown();
-            expect(app.getModuleStatus('a')).toBe(ModuleStatus.TornDown);
-        });
     });
 });

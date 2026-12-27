@@ -120,7 +120,7 @@ interface IModule {
 | `setup()` | Called during startup with the shared DI container |
 | `teardown()` | Optional cleanup, called during shutdown |
 | `onReady()` | Called after all modules have been set up successfully |
-| `onError()` | Called when this module's `setup()` throws an error |
+| `onError()` | Called when this module's `setup()` or `teardown()` throws an error |
 
 Modules receive the application's shared [eldin](https://github.com/tada5hi/eldin) container. Use it to register and resolve dependencies across modules.
 
@@ -433,11 +433,27 @@ Supported ranges: `>=`, `>`, `<=`, `<`, `~`, `^`, and exact match. Separate comp
 
 **`onReady(container)`** — Called after **all** modules have been set up successfully, in dependency order. Use it for tasks that require the full application to be initialized (e.g. starting background jobs).
 
-**`onError(error, container)`** — Called when this module's `setup()` throws. The original error is re-thrown after the hook runs. On failure, orkos automatically tears down any modules that were already set up successfully, in reverse order.
+**`onError(error, container)`** — Called when this module's `setup()` or `teardown()` throws. A setup error is re-thrown after the hook runs. On setup failure, orkos automatically tears down any modules that were already set up successfully, in reverse order.
+
+### Teardown Failures
+
+A failing `teardown()` does not stop the remaining modules from being torn down. The failing module is marked `Failed`, its `onError()` hook is called, and `app.teardown()` rejects after the last module with an `ApplicationError` (code `MODULE_TEARDOWN_FAILED`) which holds the original errors in `errors`:
+
+```typescript
+try {
+    await app.teardown();
+    process.exit(0);
+} catch (error) {
+    // every module was torn down, at least one of them failed
+    process.exit(1);
+}
+```
+
+If a teardown fails while rolling back a failed `setup()`, `setup()` still rejects with the original setup error.
 
 ### Status Tracking
 
-Each module moves through a lifecycle: `Pending → SettingUp → Ready` (or `Failed`), and `TearingDown → TornDown`. Query state via `getModuleStatus(name)` or `getStatus()` for the full map.
+Each module moves through a lifecycle: `Pending → SettingUp → Ready` (or `Failed`), and `TearingDown → TornDown` (or `Failed`). Query state via `getModuleStatus(name)` or `getStatus()` for the full map.
 
 ## Application API
 
@@ -458,7 +474,7 @@ const app: IApplication = new Application({
 | `addModule(module)` | Register a module (`IModule`, string, or `[string, options]` tuple) |
 | `addModules(modules)` | Register multiple modules at once |
 | `setup(options?)` | Resolve externals, sort dependencies, and set up all modules |
-| `teardown()` | Tear down all modules in reverse setup order |
+| `teardown()` | Tear down all modules in reverse setup order, rejects if any teardown failed |
 | `getModuleStatus(name)` | Get the current status of a module |
 | `getStatus()` | Get a map of all module statuses |
 | `container` | The shared [eldin](https://github.com/tada5hi/eldin) `IContainer` instance |
@@ -509,6 +525,7 @@ try {
 | `RESOLUTION_DEPTH_EXCEEDED` | Recursive resolution exceeded `maxResolveDepth` |
 | `VERSION_MISMATCH` | Dependency version constraint not satisfied |
 | `MODULE_NOT_REGISTERED` | `getModuleStatus()` called with unknown module name |
+| `MODULE_TEARDOWN_FAILED` | At least one module failed to tear down, see `errors` |
 
 ## Usage with eldin
 
