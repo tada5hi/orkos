@@ -18,13 +18,18 @@ function createMockModule(name: string, deps?: IModule['dependencies']): IModule
 }
 
 function createMockImportFn(packages: Record<string, unknown>) {
-    return async (name: string) => {
-        if (name in packages) {
-            return packages[name];
-        }
+    const importFn = vi.fn<(name: string) => Promise<unknown>>();
+    const when = vi.when(importFn, {
+        onUnmatched: async (name) => {
+            throw new Error(`Cannot find module '${name}'`);
+        },
+    });
 
-        throw new Error(`Cannot find module '${name}'`);
-    };
+    for (const [name, exports] of Object.entries(packages)) {
+        when.calledWith(name).thenResolve(exports);
+    }
+
+    return importFn;
 }
 
 describe('resolveExternalModules', () => {
@@ -284,7 +289,7 @@ describe('resolveExternalModules', () => {
         it('should not re-resolve already registered dependencies', async () => {
             const moduleA = createMockModule('a', ['b']);
             const moduleB = createMockModule('b');
-            const importFn = vi.fn(createMockImportFn({ a: { default: moduleA } }));
+            const importFn = createMockImportFn({ a: { default: moduleA } });
 
             const registered = new Map<string, IModule>();
 
@@ -322,7 +327,7 @@ describe('resolveExternalModules', () => {
         it('should not re-import package when expectedName is already registered', async () => {
             const moduleA = createMockModule('a', [{ name: 'b', package: '@scope/b' }]);
             const moduleB = createMockModule('b');
-            const importFn = vi.fn(createMockImportFn({ a: { default: moduleA } }));
+            const importFn = createMockImportFn({ a: { default: moduleA } });
 
             const registered = new Map<string, IModule>();
 
@@ -385,7 +390,7 @@ describe('resolveExternalModules', () => {
         });
 
         it('should not resolve internal dependencies', async () => {
-            const importFn = vi.fn(createMockImportFn({ a: { default: createMockModule('a', [{ name: 'logger', internal: true }]) } }));
+            const importFn = createMockImportFn({ a: { default: createMockModule('a', [{ name: 'logger', internal: true }]) } });
 
             const resolved = await resolveExternalModules({
                 pending: [{ name: 'a', source: 'explicit' }],
@@ -427,16 +432,10 @@ describe('resolveExternalModules', () => {
     describe('auto-install', () => {
         it('should call installFn when import fails and autoInstall is true', async () => {
             const module = createMockModule('redis');
-            let importAttempt = 0;
-            const importFn = async () => {
-                importAttempt++;
+            const importFn = createMockImportFn({ redis: { default: module } });
 
-                if (importAttempt === 1) {
-                    throw new Error('not found');
-                }
+            importFn.mockRejectedValueOnce(new Error('not found'));
 
-                return { default: module };
-            };
             const installFn = vi.fn(async () => { /* success */ });
 
             await resolveExternalModules({
@@ -607,10 +606,10 @@ describe('resolveExternalModules — composite modules', () => {
         const inner = createMockModule('inner', ['redis']);
         const child: IModule = { ...createMockModule('child', ['inner']), modules: [inner] };
         const parent: IModule = { ...createMockModule('parent', ['child']), modules: [child] };
-        const importFn = vi.fn(createMockImportFn({
+        const importFn = createMockImportFn({
             parent: { default: parent },
             redis: { default: createMockModule('redis') },
-        }));
+        });
         const registered = new Map<string, IModule>();
 
         const resolved = await resolveExternalModules({
