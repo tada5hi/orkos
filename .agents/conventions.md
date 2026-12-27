@@ -31,6 +31,7 @@ If a type mixes both, the presence of any complex member tips it into `*Context`
 - **tsdown** compiles TypeScript to ESM (`dist/index.mjs` + `dist/index.d.mts`)
 - Build command: `npm run build`
 - Target: ES2022
+- `deps.onlyImport` in `tsdown.config.ts` lists the packages the bundle may import; extend it together with `dependencies`/`peerDependencies`
 
 ## CI/CD
 
