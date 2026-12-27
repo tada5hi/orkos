@@ -67,7 +67,7 @@ Modules can declare a `version` string. Dependencies can specify semver constrai
 { name: 'database', version: '>=2.0.0', optional: true }
 ```
 
-Version constraints are validated during setup. Optional dependencies are skipped if not registered.
+Version constraints are validated during setup. Optional dependencies are skipped if not registered. Dependencies marked `internal: true` are never resolved from npm, only validated by `resolveOrder()`.
 
 ### defineModule Helper
 

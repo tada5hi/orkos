@@ -134,6 +134,7 @@ interface ModuleDependency {
     version?: string;     // semver range (e.g. '>=2.0.0', '^1.3.0')
     optional?: boolean;   // skip silently if not registered or resolvable
     package?: string;     // npm package name, if different from the module name
+    internal?: boolean;   // provided by the application, never resolved from npm
 }
 ```
 
@@ -145,10 +146,13 @@ const dependencies = [
     { name: 'database', version: '>=2.0.0' },         // require database v2+
     { name: 'cache', optional: true },                 // skip if cache isn't available
     { name: 'redis', package: '@myorg/orkos-redis' },  // resolve from a different package name
+    { name: 'logger', internal: true },                // must be registered by the application
 ];
 ```
 
 The `package` field is used during [external module resolution](#external-modules) — it tells orkos which npm package to `import()` when the module isn't already registered. Without it, orkos uses the `name` as both the module name and the package name.
+
+Set `internal: true` for dependencies the host application provides at runtime. orkos then never tries to import or install a package of that name; if the module isn't registered, `setup()` throws `MODULE_NOT_FOUND`.
 
 ## defineModule
 
@@ -333,7 +337,7 @@ When `setup()` is called, orkos resolves modules in this order:
 
 1. **Resolve explicit externals** — strings and tuples passed to `addModule` or the constructor
 2. **Scan dependencies** — check each resolved module's `dependencies` for unregistered names
-3. **Auto-resolve missing deps** — attempt `import(name)` (or `import(package)` if the `package` field is set)
+3. **Auto-resolve missing deps** — attempt `import(name)` (or `import(package)` if the `package` field is set), except for `internal` dependencies
 4. **Repeat recursively** — newly resolved modules may have their own unresolved dependencies
 5. **Topological sort** — once all modules are resolved, determine setup order
 6. **Throw on failure** — if a non-optional dependency can't be found after auto-resolution, throw `MODULE_NOT_FOUND`

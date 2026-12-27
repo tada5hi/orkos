@@ -29,6 +29,11 @@ export interface ModuleDependency {
      * npm package name for auto-resolution, if different from the module name.
      */
     package?: string;
+    /**
+     * When `true`, the dependency must be registered by the host application
+     * and is never resolved from npm.
+     */
+    internal?: boolean;
 }
 
 /**

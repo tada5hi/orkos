@@ -84,6 +84,12 @@ export async function resolveExternalModules(
             if (module.dependencies) {
                 for (const raw of module.dependencies) {
                     const dep = normalizeDependency(raw);
+
+                    // provided by the host application, validated when the order is resolved
+                    if (dep.internal) {
+                        continue;
+                    }
+
                     const packageName = dep.package || dep.name;
 
                     if (!registered.has(dep.name) && !attempted.has(packageName)) {
