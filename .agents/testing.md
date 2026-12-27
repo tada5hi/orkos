@@ -7,8 +7,8 @@ Vitest 5 with V8 coverage provider.
 ## Commands
 
 ```bash
-npm test              # Run tests with coverage check (--run flag, no watch)
-npm run test:coverage # Generate coverage report
+npm test              # Run tests (--run flag, no watch)
+npm run test:coverage # Run tests, report coverage and check the thresholds
 ```
 
 ## Configuration
@@ -16,7 +16,7 @@ npm run test:coverage # Generate coverage report
 Test config is at `test/vitest.config.ts`:
 
 - **Test pattern**: `test/unit/**/*.{test,spec}.{js,ts}`
-- **Coverage thresholds** (all 80%): branches, functions, lines, statements
+- **Coverage thresholds** (all 80%): branches, functions, lines, statements; apply to the total and to each file, checked by `npm run test:coverage`
 
 ## Test Files
 

@@ -166,6 +166,37 @@ describe('defineModule', () => {
 
             expect(mod.dependencies).toBeUndefined();
         });
+
+        it('should pass merged options to onReady and onError', async () => {
+            const calls: unknown[] = [];
+            const failure = new Error('setup failed');
+            const createModule = defineModule<{ fail: boolean }>({
+                name: 'test',
+                defaults: { fail: false },
+                async setup(options) {
+                    if (options.fail) {
+                        throw failure;
+                    }
+                },
+                async onReady(options, container) {
+                    calls.push(['ready', options, container]);
+                },
+                async onError(options, error, container) {
+                    calls.push(['error', options, error, container]);
+                },
+            });
+
+            const ready = new Application({ modules: [createModule()] });
+            const failing = new Application({ modules: [createModule({ fail: true })] });
+
+            await ready.setup();
+            await expect(failing.setup()).rejects.toBe(failure);
+
+            expect(calls).toEqual([
+                ['ready', { fail: false }, ready.container],
+                ['error', { fail: true }, failure, failing.container],
+            ]);
+        });
     });
 
     describe('ModuleFactoryDefinition', () => {
