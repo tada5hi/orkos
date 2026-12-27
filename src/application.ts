@@ -5,12 +5,14 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
+import type { IssueItem } from '@ebec/core';
+import { defineIssueItem, isError } from '@ebec/core';
 import type { IContainer } from 'eldin';
 import { Container } from 'eldin';
+import semver from 'semver';
 import { ApplicationErrorCode, ModuleStatus } from './constants.ts';
 import { ApplicationError } from './error.ts';
 import { resolveExternalModules } from './resolve.ts';
-import { satisfies } from './semver.ts';
 import type {
     ApplicationContext,
     ExternalModuleReference,
@@ -33,6 +35,11 @@ export class Application implements IApplication {
 
     protected modulesExternal: ExternalModuleReference[];
 
+    /**
+     * Modules installed by the external resolution, including dependencies and sub-modules.
+     */
+    protected modulesResolved: Set<IModule>;
+
     protected moduleStatus: Map<string, ModuleStatus>;
 
     protected autoInstall: boolean;
@@ -45,6 +52,7 @@ export class Application implements IApplication {
         this.modulesOrdered = [];
         this.modulesPending = [];
         this.modulesExternal = [];
+        this.modulesResolved = new Set();
         this.moduleStatus = new Map();
         this.autoInstall = context?.autoInstall ?? false;
         this.maxResolveDepth = context?.maxResolveDepth ?? 10;
@@ -72,6 +80,13 @@ export class Application implements IApplication {
             });
 
             return;
+        }
+
+        for (const child of module.modules ?? []) {
+            // may be shared by several modules
+            if (this.modules.get(child.name) !== child) {
+                this.addModule(child);
+            }
         }
 
         this.modules.set(module.name, module);
@@ -117,12 +132,9 @@ export class Application implements IApplication {
             } catch (error) {
                 this.moduleStatus.set(module.name, ModuleStatus.Failed);
 
-                try {
-                    await module.onError?.(error as Error, this.container);
-                } catch {
-                    // must not mask the original error
-                }
+                await this.notifyError(module, error as Error);
 
+                // teardown failures are reflected in the module status, but must not mask the setup error
                 await this.teardownModules(this.modulesOrdered);
 
                 throw error;
@@ -135,55 +147,85 @@ export class Application implements IApplication {
     }
 
     async teardown(): Promise<void> {
-        await this.teardownModules(this.modulesOrdered);
+        const failures = await this.teardownModules(this.modulesOrdered);
+
+        if (failures.size > 0) {
+            throw new ApplicationError({
+                message: `Teardown failed for: ${Array.from(failures.keys()).join(', ')}`,
+                code: ApplicationErrorCode.MODULE_TEARDOWN_FAILED,
+                errors: Array.from(failures.values()),
+            });
+        }
+    }
+
+    protected async notifyError(module: IModule, error: Error): Promise<void> {
+        try {
+            await module.onError?.(error, this.container);
+        } catch {
+            // must not mask the original error
+        }
     }
 
     protected async resolveExternals(useCache: boolean): Promise<void> {
-        let pending: ExternalModuleReference[];
-
-        if (!useCache) {
-            // Remove previously resolved externals so they can be re-resolved
-            for (const ref of this.modulesExternal) {
-                const name = ref.expectedName ?? ref.name;
-
-                this.modules.delete(name);
-                this.moduleStatus.delete(name);
-            }
-
-            pending = [...this.modulesExternal, ...this.modulesPending];
-        } else {
-            pending = [...this.modulesPending];
-        }
+        const pending = useCache ?
+            [...this.modulesPending] :
+            [...this.modulesExternal, ...this.modulesPending];
 
         if (pending.length === 0) {
             return;
         }
 
-        const resolved = await resolveExternalModules({
+        const modules = new Map(this.modules);
+
+        if (!useCache) {
+            // Remove previously resolved modules so they can be re-resolved
+            for (const module of this.modulesResolved) {
+                // the name may be taken by a module of the host application
+                if (modules.get(module.name) === module) {
+                    modules.delete(module.name);
+                }
+            }
+        }
+
+        const known = new Set(modules.values());
+
+        await resolveExternalModules({
             pending,
-            registered: this.modules,
+            registered: modules,
             autoInstall: this.autoInstall,
             maxDepth: this.maxResolveDepth,
         });
 
-        for (const module of resolved) {
-            this.moduleStatus.set(module.name, ModuleStatus.Pending);
+        // Apply the result only when everything was resolved, so a failed attempt can be repeated
+        const status = new Map<string, ModuleStatus>();
+        const resolved = new Set<IModule>(useCache ? this.modulesResolved : []);
 
-            // Track resolved module for potential re-resolution
-            const isUnregistered = this.modulesExternal.every((e) => !((e.expectedName ?? e.name) === module.name));
-
-            if (isUnregistered) {
-                const ref = pending.find((r) => (r.expectedName ?? r.name) === module.name) ??
-                    { name: module.name, source: 'dependency' as const };
-
-                this.modulesExternal.push(ref);
+        for (const [name, module] of modules) {
+            if (known.has(module)) {
+                status.set(name, this.moduleStatus.get(name)!);
+            } else {
+                status.set(name, ModuleStatus.Pending);
+                resolved.add(module);
             }
         }
 
+        this.modules = modules;
+        this.moduleStatus = status;
+        this.modulesResolved = resolved;
+        // dependencies are discovered again on re-resolution, so only explicit references are kept
+        this.modulesExternal = [...this.modulesExternal, ...this.modulesPending];
         this.modulesPending = [];
     }
 
-    protected async teardownModules(modules: IModule[]): Promise<void> {
+    /**
+     * Tear down all ready modules in reverse order. A failure does not prevent
+     * the remaining modules from tearing down.
+     *
+     * @returns The errors of the failed modules by module name.
+     */
+    protected async teardownModules(modules: IModule[]): Promise<Map<string, Error>> {
+        const failures = new Map<string, Error>();
+
         for (const module of [...modules].reverse()) {
             if (this.moduleStatus.get(module.name) !== ModuleStatus.Ready) {
                 continue;
@@ -194,11 +236,19 @@ export class Application implements IApplication {
             try {
                 await module.teardown?.(this.container);
                 this.moduleStatus.set(module.name, ModuleStatus.TornDown);
-            } catch {
-                this.moduleStatus.set(module.name, ModuleStatus.TornDown);
-                // individual teardown failure must not prevent remaining modules from tearing down
+            } catch (e) {
+                const error = isError(e) ?
+                    e :
+                    new Error(`Teardown of module "${module.name}" threw a non-error value`, { cause: e });
+
+                this.moduleStatus.set(module.name, ModuleStatus.Failed);
+                failures.set(module.name, error);
+
+                await this.notifyError(module, error);
             }
         }
+
+        return failures;
     }
 
     protected resolveOrder(): IModule[] {
@@ -227,9 +277,10 @@ export class Application implements IApplication {
                         return;
                     }
 
-                    throw new ApplicationError({
+                    throw this.createDependencyError({
                         message: `Module "${name}" depends on "${dep.name}", which is not registered`,
                         code: ApplicationErrorCode.MODULE_NOT_FOUND,
+                        path: [name, 'dependencies', dep.name],
                     });
                 }
 
@@ -283,6 +334,16 @@ export class Application implements IApplication {
         return dep;
     }
 
+    protected createDependencyError(
+        issue: Pick<IssueItem, 'message' | 'path' | 'expected' | 'received'> & { code: ApplicationErrorCode },
+    ): ApplicationError {
+        return new ApplicationError({
+            message: issue.message,
+            code: issue.code,
+            issues: [defineIssueItem<string>(issue)],
+        });
+    }
+
     protected validateDependencyVersion(moduleName: string, dep: ModuleDependency): void {
         if (!dep.version) {
             return;
@@ -295,16 +356,23 @@ export class Application implements IApplication {
         }
 
         if (!target.version) {
-            throw new ApplicationError({
+            throw this.createDependencyError({
                 message: `Module "${moduleName}" requires "${dep.name}" version ${dep.version}, but "${dep.name}" does not declare a version`,
                 code: ApplicationErrorCode.VERSION_MISMATCH,
+                path: [moduleName, 'dependencies', dep.name, 'version'],
+                expected: dep.version,
+                received: target.version,
             });
         }
 
-        if (!satisfies(target.version, dep.version)) {
-            throw new ApplicationError({
+        // a pre-release is registered on purpose, so it may satisfy ranges below it
+        if (!semver.satisfies(target.version, dep.version, { includePrerelease: true })) {
+            throw this.createDependencyError({
                 message: `Module "${moduleName}" requires "${dep.name}" version ${dep.version}, but version ${target.version} is registered`,
                 code: ApplicationErrorCode.VERSION_MISMATCH,
+                path: [moduleName, 'dependencies', dep.name, 'version'],
+                expected: dep.version,
+                received: target.version,
             });
         }
     }

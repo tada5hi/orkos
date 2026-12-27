@@ -13,6 +13,7 @@ interface IModule {
     readonly name: string;
     readonly version?: string;
     readonly dependencies?: (string | ModuleDependency)[];
+    readonly modules?: IModule[];
     setup(container: IContainer): Promise<void>;
     teardown?(container: IContainer): Promise<void>;
     onReady?(container: IContainer): Promise<void>;
@@ -23,10 +24,11 @@ interface IModule {
 - `name` — unique identifier for dependency references
 - `version` — optional semver version string for dependency constraint validation
 - `dependencies` — array of module names (strings) or `ModuleDependency` objects with version/optional constraints
+- `modules` — sub-modules registered into the same flat module map; the parent has no implicit dependency on them
 - `setup()` — receives the shared DI container; called in dependency order
 - `teardown()` — optional cleanup; called in reverse dependency order
 - `onReady()` — optional hook called after all modules have been set up successfully
-- `onError()` — optional hook called when an error occurs during setup
+- `onError()` — optional hook called when the module's setup or teardown throws
 
 ### Application Lifecycle
 
@@ -42,7 +44,7 @@ addModule(s) → setup() → resolveOrder() → sequential setup per module
    - Process queue, decrementing dependents' in-degrees
    - If sorted count < total modules, throw `ApplicationError` (circular dependency)
 3. **Setup** — Iterate resolved order sequentially, calling `module.setup(container)`. After all modules are set up, `onReady()` is called on each module. If setup fails, `onError()` is called on the failing module.
-4. **Teardown** — Iterate resolved order in reverse, calling `module.teardown(container)` only for modules with `Ready` status
+4. **Teardown** — Iterate resolved order in reverse, calling `module.teardown(container)` only for modules with `Ready` status. A failing module does not stop the others: it is marked `Failed`, its `onError()` is called, and `teardown()` rejects at the end with `MODULE_TEARDOWN_FAILED`. During the rollback of a failed setup these failures must not mask the setup error
 
 ### Dependency Injection Integration
 
@@ -57,7 +59,7 @@ await app.setup();
 
 ### Module Status Tracking
 
-Each module is tracked with a `ModuleStatus` enum: `Pending → SettingUp → Ready` (or `Failed`), and `TearingDown → TornDown`. Status can be queried via `app.getModuleStatus(name)` or `app.getStatus()`. Only modules with `Ready` status are torn down, enabling partial teardown on failure.
+Each module is tracked with a `ModuleStatus` enum: `Pending → SettingUp → Ready` (or `Failed`), and `TearingDown → TornDown` (or `Failed`). Status can be queried via `app.getModuleStatus(name)` or `app.getStatus()`. Only modules with `Ready` status are torn down, enabling partial teardown on failure.
 
 ### Module Versioning
 
@@ -67,7 +69,7 @@ Modules can declare a `version` string. Dependencies can specify semver constrai
 { name: 'database', version: '>=2.0.0', optional: true }
 ```
 
-Version constraints are validated during setup. Optional dependencies are skipped if not registered.
+Version constraints are validated during setup. Optional dependencies are skipped if not registered. Dependencies marked `internal: true` are never resolved from npm, only validated by `resolveOrder()`.
 
 ### defineModule Helper
 

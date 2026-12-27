@@ -13,7 +13,6 @@ orkos/
 │   ├── constants.ts        # ModuleStatus enum
 │   ├── define.ts           # defineModule helper for typed module factories
 │   ├── resolve.ts          # External module resolution via dynamic import
-│   ├── semver.ts           # Semver constraint validation
 │   └── error.ts            # ApplicationError class (extends ebec BaseError)
 ├── test/
 │   └── unit/               # Unit tests (one spec per module)
@@ -42,8 +41,7 @@ orkos/
 | `src/constants.ts` | `ModuleStatus` and `ApplicationErrorCode` enums |
 | `src/define.ts` | `defineModule()` helper — creates typed module factories with default options |
 | `src/resolve.ts` | `resolveExternalModules()` — resolves npm packages via dynamic import, supports recursive resolution and auto-install |
-| `src/semver.ts` | `satisfies()` — validates version strings against semver range constraints |
-| `src/error.ts` | `ApplicationError` — extends `ebec` `BaseError` with structured error codes |
+| `src/error.ts` | `ApplicationError` — extends `ebec` `BaseError` with structured error codes; `isApplicationError()` guard |
 | `src/index.ts` | Barrel export — the entire public API surface |
 
 ## Key Dependencies
@@ -52,6 +50,7 @@ orkos/
 |---------|---------|
 | `eldin` | Dependency injection container (`IContainer`, `Container`) shared across modules |
 | `ebec` | Base error class with structured `code` field |
+| `semver` | Evaluates dependency version constraints |
 | `@antfu/install-pkg` | Auto-install missing npm packages (used when `autoInstall: true`) |
 
 ## Package Exports

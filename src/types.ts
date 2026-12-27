@@ -29,6 +29,11 @@ export interface ModuleDependency {
      * npm package name for auto-resolution, if different from the module name.
      */
     package?: string;
+    /**
+     * When `true`, the dependency must be registered by the host application
+     * and is never resolved from npm.
+     */
+    internal?: boolean;
 }
 
 /**
@@ -48,6 +53,11 @@ export interface IModule {
      * Modules that must be set up before this one.
      */
     readonly dependencies?: (string | ModuleDependency)[];
+    /**
+     * Sub-modules to register alongside this module. They are regular modules of the
+     * application: declare them in {@link dependencies} to set them up before this one.
+     */
+    readonly modules?: IModule[];
 
     /**
      * Called during startup with the shared DI container.
@@ -72,10 +82,11 @@ export interface IModule {
     onReady?(container: IContainer): Promise<void>;
 
     /**
-     * Called when this module's {@link setup} throws. The error is re-thrown afterwards.
+     * Called when this module's {@link setup} or {@link teardown} throws. A setup error is
+     * re-thrown afterwards, teardown errors are reported once all modules are torn down.
      *
      * @experimental May be renamed to `handleError` in a future version.
-     * @param error - The error thrown during setup.
+     * @param error - The error thrown during setup or teardown.
      * @param container - The shared eldin DI container.
      */
     onError?(error: Error, container: IContainer): Promise<void>;
@@ -169,7 +180,8 @@ export interface IApplication {
      */
     setup(options?: SetupOptions): Promise<void>;
     /**
-     * Tear down all ready modules in reverse dependency order.
+     * Tear down all ready modules in reverse dependency order. Rejects after the last module
+     * with `MODULE_TEARDOWN_FAILED` when at least one teardown failed.
      */
     teardown(): Promise<void>;
 }

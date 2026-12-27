@@ -384,6 +384,19 @@ describe('resolveExternalModules', () => {
             expect(registered.has('opt')).toBe(true);
         });
 
+        it('should not resolve internal dependencies', async () => {
+            const importFn = vi.fn(createMockImportFn({ a: { default: createMockModule('a', [{ name: 'logger', internal: true }]) } }));
+
+            const resolved = await resolveExternalModules({
+                pending: [{ name: 'a', source: 'explicit' }],
+                registered: new Map(),
+                importFn,
+            });
+
+            expect(resolved.map((module) => module.name)).toEqual(['a']);
+            expect(importFn.mock.calls).toEqual([['a']]);
+        });
+
         it('should throw RESOLUTION_DEPTH_EXCEEDED when depth limit reached', async () => {
             expect.assertions(1);
 
@@ -586,5 +599,79 @@ describe('resolveExternalModules — re-resolution', () => {
         expect(resolved2).toHaveLength(1);
         expect(resolved2[0].version).toBe('1.0.2');
         expect(callCount).toBe(2);
+    });
+});
+
+describe('resolveExternalModules — composite modules', () => {
+    it('should register nested sub-modules and resolve their dependencies', async () => {
+        const inner = createMockModule('inner', ['redis']);
+        const child: IModule = { ...createMockModule('child', ['inner']), modules: [inner] };
+        const parent: IModule = { ...createMockModule('parent', ['child']), modules: [child] };
+        const importFn = vi.fn(createMockImportFn({
+            parent: { default: parent },
+            redis: { default: createMockModule('redis') },
+        }));
+        const registered = new Map<string, IModule>();
+
+        const resolved = await resolveExternalModules({
+            pending: [{ name: 'parent', source: 'explicit' }],
+            registered,
+            importFn,
+        });
+
+        expect(Array.from(registered.keys()).sort()).toEqual(['child', 'inner', 'parent', 'redis']);
+        expect(resolved.map((module) => module.name)).toEqual(['parent', 'redis']);
+        expect(importFn.mock.calls).toEqual([['parent'], ['redis']]);
+    });
+
+    it('should keep an already registered module over a sub-module', async () => {
+        const own = createMockModule('child');
+        const parent: IModule = { ...createMockModule('parent'), modules: [createMockModule('child')] };
+        const registered = new Map<string, IModule>([['child', own]]);
+
+        await resolveExternalModules({
+            pending: [{ name: 'parent', source: 'explicit' }],
+            registered,
+            importFn: createMockImportFn({ parent: { default: parent } }),
+        });
+
+        expect(registered.get('child')).toBe(own);
+    });
+
+    it('should prefer an explicit reference over a sub-module', async () => {
+        const factory = vi.fn(() => createMockModule('child'));
+        const parent: IModule = { ...createMockModule('parent'), modules: [createMockModule('child')] };
+
+        await resolveExternalModules({
+            pending: [
+                { name: 'parent', source: 'explicit' },
+                {
+                    name: 'child', 
+                    options: { ttl: 60 }, 
+                    source: 'explicit', 
+                },
+            ],
+            registered: new Map(),
+            importFn: createMockImportFn({ parent: { default: parent }, child: { default: factory } }),
+        });
+
+        expect(factory).toHaveBeenCalledWith({ ttl: 60 });
+    });
+});
+
+describe('resolveExternalModules — structured issues', () => {
+    it('should describe a missing dependency', async () => {
+        const module = createMockModule('auth', [{ name: 'db', package: '@scope/db' }]);
+
+        await expect(resolveExternalModules({
+            pending: [{ name: 'auth', source: 'explicit' }],
+            registered: new Map(),
+            importFn: createMockImportFn({ auth: { default: module } }),
+        })).rejects.toMatchObject({
+            issues: [{
+                code: ApplicationErrorCode.MODULE_NOT_FOUND,
+                path: ['auth', 'dependencies', 'db'],
+            }],
+        });
     });
 });
