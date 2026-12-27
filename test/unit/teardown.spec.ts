@@ -21,7 +21,11 @@ describe('failed teardown', () => {
         const errorC = new Error('c failed');
         const app = new Application({
             modules: [
-                { name: 'a', setup: noop, teardown: throwing(errorA) },
+                {
+                    name: 'a', 
+                    setup: noop, 
+                    teardown: throwing(errorA), 
+                },
                 {
                     name: 'b',
                     dependencies: ['a'],
@@ -87,7 +91,13 @@ describe('failed teardown', () => {
     });
 
     it('should wrap a thrown value which is not an error', async () => {
-        const app = new Application({ modules: [{ name: 'a', setup: noop, teardown: throwing('closed') }] });
+        const app = new Application({
+            modules: [{
+                name: 'a', 
+                setup: noop, 
+                teardown: throwing('closed'), 
+            }], 
+        });
 
         await app.setup();
 
@@ -100,8 +110,16 @@ describe('failed teardown', () => {
     it('should not mask the setup error when the rollback fails', async () => {
         const app = new Application({
             modules: [
-                { name: 'a', setup: noop, teardown: throwing(new Error('close failed')) },
-                { name: 'b', dependencies: ['a'], setup: throwing(new Error('setup failed')) },
+                {
+                    name: 'a', 
+                    setup: noop, 
+                    teardown: throwing(new Error('close failed')), 
+                },
+                {
+                    name: 'b', 
+                    dependencies: ['a'], 
+                    setup: throwing(new Error('setup failed')), 
+                },
             ],
         });
 

@@ -619,7 +619,7 @@ describe('resolveExternalModules — composite modules', () => {
             importFn,
         });
 
-        expect([...registered.keys()].sort()).toEqual(['child', 'inner', 'parent', 'redis']);
+        expect(Array.from(registered.keys()).sort()).toEqual(['child', 'inner', 'parent', 'redis']);
         expect(resolved.map((module) => module.name)).toEqual(['parent', 'redis']);
         expect(importFn.mock.calls).toEqual([['parent'], ['redis']]);
     });

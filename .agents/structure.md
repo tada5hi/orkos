@@ -43,7 +43,7 @@ orkos/
 | `src/define.ts` | `defineModule()` helper — creates typed module factories with default options |
 | `src/resolve.ts` | `resolveExternalModules()` — resolves npm packages via dynamic import, supports recursive resolution and auto-install |
 | `src/semver.ts` | `satisfies()` — validates version strings against semver range constraints |
-| `src/error.ts` | `ApplicationError` — extends `ebec` `BaseError` with structured error codes |
+| `src/error.ts` | `ApplicationError` — extends `ebec` `BaseError` with structured error codes; `isApplicationError()` guard |
 | `src/index.ts` | Barrel export — the entire public API surface |
 
 ## Key Dependencies

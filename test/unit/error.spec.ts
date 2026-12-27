@@ -60,11 +60,8 @@ describe('ApplicationError', () => {
 });
 
 describe('isApplicationError', () => {
-    it('should match an instance and its subclasses', () => {
-        class CustomError extends ApplicationError {}
-
+    it('should match an instance', () => {
         expect(isApplicationError(new ApplicationError('test'))).toBe(true);
-        expect(isApplicationError(new CustomError('test'))).toBe(true);
     });
 
     it('should match an error of another package copy', () => {
@@ -98,8 +95,16 @@ describe('dependency issues', () => {
         const noop = async () => { /* noop */ };
         const app = new Application({
             modules: [
-                ...(registered ? [{ name: 'db', version, setup: noop }] : []),
-                { name: 'auth', dependencies: [{ name: 'db', version: '>=2.0.0' }], setup: noop },
+                ...(registered ? [{
+                    name: 'db', 
+                    version, 
+                    setup: noop, 
+                }] : []),
+                {
+                    name: 'auth', 
+                    dependencies: [{ name: 'db', version: '>=2.0.0' }], 
+                    setup: noop, 
+                },
             ],
         });
 

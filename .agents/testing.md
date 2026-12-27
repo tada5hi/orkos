@@ -25,11 +25,13 @@ Test config is at `test/vitest.config.ts`:
 | `application.spec.ts` | Module registration, dependency resolution, setup/teardown ordering, circular dependency detection |
 | `lifecycle.spec.ts` | `onReady` and `onError` hooks |
 | `status.spec.ts` | `ModuleStatus` tracking and partial teardown |
+| `teardown.spec.ts` | Failed teardowns: status, `onError`, aggregated error, setup rollback |
+| `composite.spec.ts` | Sub-modules via `modules`, also from external packages; `internal` dependencies |
 | `define.spec.ts` | `defineModule()` factory, defaults merging, disable via `false` |
 | `versioning.spec.ts` | Semver dependency constraints and optional dependencies |
 | `resolve.spec.ts` | External module resolution, recursive resolution, auto-install, error cases |
 | `semver.spec.ts` | `satisfies()` utility with various range patterns |
-| `error.spec.ts` | `ApplicationError` construction, `ebec` integration, error codes |
+| `error.spec.ts` | `ApplicationError` construction, `ebec` integration, error codes, structured issues, `isApplicationError()` |
 
 ## Conventions
 

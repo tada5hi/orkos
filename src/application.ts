@@ -142,9 +142,9 @@ export class Application implements IApplication {
 
         if (failures.size > 0) {
             throw new ApplicationError({
-                message: `Teardown failed for: ${[...failures.keys()].join(', ')}`,
+                message: `Teardown failed for: ${Array.from(failures.keys()).join(', ')}`,
                 code: ApplicationErrorCode.MODULE_TEARDOWN_FAILED,
-                errors: [...failures.values()],
+                errors: Array.from(failures.values()),
             });
         }
     }
