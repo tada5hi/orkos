@@ -118,6 +118,67 @@ describe('satisfies', () => {
         });
     });
 
+    describe('pre-release precedence', () => {
+        it.each([
+            ['2.0.0-beta.1', '>=2.0.0', false],
+            ['2.0.0-beta.1', '^2.0.0', false],
+            ['2.0.0-beta.1', '~2.0.0', false],
+            ['1.0.0-rc.1', '1.0.0', false],
+            ['1.0.0', '1.0.0-rc.1', false],
+            ['1.0.0-rc.1', '1.0.0-rc.1', true],
+            ['2.0.0', '>2.0.0-beta.1', true],
+            ['2.0.0', '^2.0.0-beta.1', true],
+            ['2.0.0-beta.1', '<2.0.0', true],
+            ['2.0.0-beta.1', '^1.0.0', false],
+        ])('%s against %s should be %s', (version, range, expected) => {
+            expect(satisfies(version, range)).toBe(expected);
+        });
+
+        // https://semver.org/#spec-item-11
+        const ascending = [
+            '1.0.0-alpha',
+            '1.0.0-alpha.1',
+            '1.0.0-alpha.beta',
+            '1.0.0-beta',
+            '1.0.0-beta.2',
+            '1.0.0-beta.11',
+            '1.0.0-rc.1',
+            '1.0.0',
+        ];
+
+        it.each(ascending.slice(1).map((higher, i) => [ascending[i], higher]))('%s should be lower than %s', (lower, higher) => {
+            expect(satisfies(lower, `<${higher}`)).toBe(true);
+            expect(satisfies(higher, `>${lower}`)).toBe(true);
+            expect(satisfies(lower, `>=${higher}`)).toBe(false);
+        });
+    });
+
+    it('should ignore build metadata', () => {
+        expect(satisfies('1.0.0+build.5', '1.0.0')).toBe(true);
+    });
+
+    describe('multiple comparators', () => {
+        it.each([
+            ['1.5.0', '>=1.0.0 <2.0.0', true],
+            ['3.0.0', '>=1.0.0 <2.0.0', false],
+            ['0.9.0', '>=1.0.0 <2.0.0', false],
+            ['1.5.0', '>= 1.0.0  < 2.0.0', true],
+        ])('%s against %s should be %s', (version, range, expected) => {
+            expect(satisfies(version, range)).toBe(expected);
+        });
+    });
+
+    it('should accept whitespace around the operator', () => {
+        expect(satisfies('1.5.0', '>= 1.0.0')).toBe(true);
+        expect(satisfies('1.5.0', ' ^ 1.0.0 ')).toBe(true);
+    });
+
+    describe('unsupported ranges', () => {
+        it.each(['1.0.0 || 2.0.0', '1.0.0 - 2.0.0', '1.x', '1.0.0foo', '>='])('should reject %s', (range) => {
+            expect(satisfies('1.0.0', range)).toBe(false);
+        });
+    });
+
     describe('invalid input', () => {
         it('should return false for invalid version', () => {
             expect(satisfies('not-a-version', '>=1.0.0')).toBe(false);

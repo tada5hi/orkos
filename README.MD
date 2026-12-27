@@ -427,7 +427,7 @@ class AuthModule implements IModule {
 }
 ```
 
-Supported ranges: `>=`, `>`, `<=`, `<`, `~`, `^`, and exact match. If a constraint is not satisfied, `setup()` throws an `ApplicationError` with code `VERSION_MISMATCH`.
+Supported ranges: `>=`, `>`, `<=`, `<`, `~`, `^`, and exact match. Separate comparators with a space to require all of them (e.g. `>=1.0.0 <2.0.0`); other syntax (`||`, hyphen and x-ranges) is not supported and never satisfied. Pre-releases follow SemVer precedence: `2.0.0-beta.1` satisfies `<2.0.0`, but not `>=2.0.0` or `^2.0.0`. If a constraint is not satisfied, `setup()` throws an `ApplicationError` with code `VERSION_MISMATCH`.
 
 ### Hooks
 
