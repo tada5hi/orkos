@@ -5,7 +5,8 @@
  *  view the LICENSE file that was distributed with this source code.
  */
 
-import { isError } from '@ebec/core';
+import type { IssueItem } from '@ebec/core';
+import { defineIssueItem, isError } from '@ebec/core';
 import type { IContainer } from 'eldin';
 import { Container } from 'eldin';
 import { ApplicationErrorCode, ModuleStatus } from './constants.ts';
@@ -277,9 +278,10 @@ export class Application implements IApplication {
                         return;
                     }
 
-                    throw new ApplicationError({
+                    throw this.createDependencyError({
                         message: `Module "${name}" depends on "${dep.name}", which is not registered`,
                         code: ApplicationErrorCode.MODULE_NOT_FOUND,
+                        path: [name, 'dependencies', dep.name],
                     });
                 }
 
@@ -333,6 +335,16 @@ export class Application implements IApplication {
         return dep;
     }
 
+    protected createDependencyError(
+        issue: Pick<IssueItem, 'message' | 'path' | 'expected' | 'received'> & { code: ApplicationErrorCode },
+    ): ApplicationError {
+        return new ApplicationError({
+            message: issue.message,
+            code: issue.code,
+            issues: [defineIssueItem<string>(issue)],
+        });
+    }
+
     protected validateDependencyVersion(moduleName: string, dep: ModuleDependency): void {
         if (!dep.version) {
             return;
@@ -345,16 +357,22 @@ export class Application implements IApplication {
         }
 
         if (!target.version) {
-            throw new ApplicationError({
+            throw this.createDependencyError({
                 message: `Module "${moduleName}" requires "${dep.name}" version ${dep.version}, but "${dep.name}" does not declare a version`,
                 code: ApplicationErrorCode.VERSION_MISMATCH,
+                path: [moduleName, 'dependencies', dep.name, 'version'],
+                expected: dep.version,
+                received: target.version,
             });
         }
 
         if (!satisfies(target.version, dep.version)) {
-            throw new ApplicationError({
+            throw this.createDependencyError({
                 message: `Module "${moduleName}" requires "${dep.name}" version ${dep.version}, but version ${target.version} is registered`,
                 code: ApplicationErrorCode.VERSION_MISMATCH,
+                path: [moduleName, 'dependencies', dep.name, 'version'],
+                expected: dep.version,
+                received: target.version,
             });
         }
     }

@@ -533,17 +533,19 @@ await app.setup();
 orkos uses structured error codes via [ebec](https://github.com/tada5hi/ebec). All errors are instances of `ApplicationError` (extends `BaseError`) with a `code` property for programmatic handling:
 
 ```typescript
-import { ApplicationError, ApplicationErrorCode } from 'orkos';
-import { isBaseError } from 'ebec';
+import { ApplicationErrorCode, isApplicationError } from 'orkos';
 
 try {
     await app.setup();
 } catch (error) {
-    if (isBaseError(error) && error.code === ApplicationErrorCode.VERSION_MISMATCH) {
-        // handle version mismatch
+    if (isApplicationError(error) && error.code === ApplicationErrorCode.VERSION_MISMATCH) {
+        // [{ path: ['auth', 'dependencies', 'database', 'version'], expected: '>=2.0.0', received: '1.5.0', ... }]
+        console.log(error.issues);
     }
 }
 ```
+
+`isApplicationError()` also recognizes errors thrown by another installed copy of orkos and errors parsed from their JSON form. When a dependency is not registered or its version doesn't match, `issues` describes the dependency in structured form.
 
 | Code | When |
 |------|------|
