@@ -19,10 +19,10 @@ import type {
 /**
  * Resolve external module references by dynamically importing npm packages.
  * Supports recursive resolution of unresolved dependencies.
- * Mutates the `registered` map, adding resolved modules as they are discovered.
+ * Mutates the `registered` map, adding resolved modules and their sub-modules as they are discovered.
  *
  * @param context - The resolution context.
- * @returns The list of newly resolved modules.
+ * @returns The list of newly resolved modules, without their sub-modules.
  */
 export async function resolveExternalModules(
     context: ResolveExternalModulesContext,
@@ -80,9 +80,9 @@ export async function resolveExternalModules(
             registered.set(module.name, module);
             resolved.push(module);
 
-            // Scan newly resolved module's dependencies for further unresolved references
-            if (module.dependencies) {
-                for (const raw of module.dependencies) {
+            // Scan newly resolved modules' dependencies for further unresolved references
+            for (const current of [module, ...registerSubModules(module, registered)]) {
+                for (const raw of current.dependencies ?? []) {
                     const dep = normalizeDependency(raw);
 
                     // provided by the host application, validated when the order is resolved
@@ -97,7 +97,7 @@ export async function resolveExternalModules(
                             name: packageName,
                             expectedName: dep.package ? dep.name : undefined,
                             source: 'dependency',
-                            referencedBy: module.name,
+                            referencedBy: current.name,
                             optional: dep.optional,
                         });
                     }
@@ -110,6 +110,24 @@ export async function resolveExternalModules(
     }
 
     return resolved;
+}
+
+/**
+ * Register the sub-modules of a module recursively. Already registered modules take precedence.
+ */
+function registerSubModules(module: IModule, registered: Map<string, IModule>): IModule[] {
+    const output: IModule[] = [];
+
+    for (const child of module.modules ?? []) {
+        if (registered.has(child.name)) {
+            continue;
+        }
+
+        registered.set(child.name, child);
+        output.push(child, ...registerSubModules(child, registered));
+    }
+
+    return output;
 }
 
 async function resolveModule(

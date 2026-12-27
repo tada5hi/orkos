@@ -103,6 +103,7 @@ interface IModule {
     readonly name: string;
     readonly version?: string;
     readonly dependencies?: (string | ModuleDependency)[];
+    readonly modules?: IModule[];
 
     setup(container: IContainer): Promise<void>;
     teardown?(container: IContainer): Promise<void>;
@@ -117,6 +118,7 @@ interface IModule {
 | `name` | Unique identifier for the module |
 | `version` | Optional semver version string |
 | `dependencies` | Array of module names or `ModuleDependency` objects |
+| `modules` | Optional [sub-modules](#composite-modules) to register alongside this module |
 | `setup()` | Called during startup with the shared DI container |
 | `teardown()` | Optional cleanup, called during shutdown |
 | `onReady()` | Called after all modules have been set up successfully |
@@ -153,6 +155,30 @@ const dependencies = [
 The `package` field is used during [external module resolution](#external-modules) — it tells orkos which npm package to `import()` when the module isn't already registered. Without it, orkos uses the `name` as both the module name and the package name.
 
 Set `internal: true` for dependencies the host application provides at runtime. orkos then never tries to import or install a package of that name; if the module isn't registered, `setup()` throws `MODULE_NOT_FOUND`.
+
+### Composite Modules
+
+A module can bundle related modules via `modules`, so consumers only register one:
+
+```typescript
+const Authup = defineModule<{ baseURL: string }>({
+    factory: ({ baseURL }) => ({
+        name: 'authup',
+        dependencies: ['authupHook', 'authupClient'],
+        modules: [
+            new AuthupHookModule({ baseURL }),
+            new AuthupClientModule({ baseURL }),
+        ],
+        async setup() {
+            // runs after both sub-modules are ready
+        },
+    }),
+});
+
+app.addModule(Authup({ baseURL: 'https://auth.example.com' }));
+```
+
+Sub-modules are registered as regular modules: other modules can depend on them, they have their own status, and they can bundle modules themselves. The parent does not depend on them implicitly; list them in `dependencies` if its `setup()` needs them. If an [external module](#external-modules) bundles a module whose name is already registered, the registered one is kept.
 
 ## defineModule
 

@@ -13,6 +13,7 @@ interface IModule {
     readonly name: string;
     readonly version?: string;
     readonly dependencies?: (string | ModuleDependency)[];
+    readonly modules?: IModule[];
     setup(container: IContainer): Promise<void>;
     teardown?(container: IContainer): Promise<void>;
     onReady?(container: IContainer): Promise<void>;
@@ -23,6 +24,7 @@ interface IModule {
 - `name` — unique identifier for dependency references
 - `version` — optional semver version string for dependency constraint validation
 - `dependencies` — array of module names (strings) or `ModuleDependency` objects with version/optional constraints
+- `modules` — sub-modules registered into the same flat module map; the parent has no implicit dependency on them
 - `setup()` — receives the shared DI container; called in dependency order
 - `teardown()` — optional cleanup; called in reverse dependency order
 - `onReady()` — optional hook called after all modules have been set up successfully

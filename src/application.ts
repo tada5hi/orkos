@@ -75,6 +75,10 @@ export class Application implements IApplication {
             return;
         }
 
+        if (module.modules) {
+            this.addModules(module.modules);
+        }
+
         this.modules.set(module.name, module);
         this.moduleStatus.set(module.name, ModuleStatus.Pending);
     }
@@ -158,10 +162,11 @@ export class Application implements IApplication {
         if (!useCache) {
             // Remove previously resolved externals so they can be re-resolved
             for (const ref of this.modulesExternal) {
-                const name = ref.expectedName ?? ref.name;
+                const module = this.modules.get(ref.expectedName ?? ref.name);
 
-                this.modules.delete(name);
-                this.moduleStatus.delete(name);
+                if (module) {
+                    this.removeModule(module);
+                }
             }
 
             pending = [...this.modulesExternal, ...this.modulesPending];
@@ -180,9 +185,14 @@ export class Application implements IApplication {
             maxDepth: this.maxResolveDepth,
         });
 
-        for (const module of resolved) {
-            this.moduleStatus.set(module.name, ModuleStatus.Pending);
+        // includes sub-modules of resolved modules
+        for (const name of this.modules.keys()) {
+            if (!this.moduleStatus.has(name)) {
+                this.moduleStatus.set(name, ModuleStatus.Pending);
+            }
+        }
 
+        for (const module of resolved) {
             // Track resolved module for potential re-resolution
             const isUnregistered = this.modulesExternal.every((e) => !((e.expectedName ?? e.name) === module.name));
 
@@ -195,6 +205,18 @@ export class Application implements IApplication {
         }
 
         this.modulesPending = [];
+    }
+
+    protected removeModule(module: IModule): void {
+        this.modules.delete(module.name);
+        this.moduleStatus.delete(module.name);
+
+        for (const child of module.modules ?? []) {
+            // the name may be taken by a module of the host application
+            if (this.modules.get(child.name) === child) {
+                this.removeModule(child);
+            }
+        }
     }
 
     /**

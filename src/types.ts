@@ -53,6 +53,11 @@ export interface IModule {
      * Modules that must be set up before this one.
      */
     readonly dependencies?: (string | ModuleDependency)[];
+    /**
+     * Sub-modules to register alongside this module. They are regular modules of the
+     * application: declare them in {@link dependencies} to set them up before this one.
+     */
+    readonly modules?: IModule[];
 
     /**
      * Called during startup with the shared DI container.
