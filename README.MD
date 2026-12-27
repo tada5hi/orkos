@@ -1,4 +1,8 @@
-# orkos 🎻
+<p align="center">
+    <img src=".github/assets/logo.svg" alt="orkos logo: an octopus holding dominoes one, two and three" width="180" height="180">
+</p>
+
+<h1 align="center">orkos</h1>
 
 [![npm version][npm-version-src]][npm-version-href]
 [![codecov][codecov-src]][codecov-href]

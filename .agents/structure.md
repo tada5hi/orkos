@@ -21,6 +21,7 @@ orkos/
 │   ├── index.d.mts         # TypeScript declarations
 │   └── index.mjs.map       # Source map
 ├── .github/
+│   ├── assets/              # README images (logo.svg)
 │   ├── workflows/
 │   │   ├── main.yml        # CI: build + lint + test
 │   │   └── release.yml     # Automated release via release-please
